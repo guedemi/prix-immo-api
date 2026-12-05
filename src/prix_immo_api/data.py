@@ -36,6 +36,7 @@ COLONNES = [
     "code_postal",
     "longitude",
     "latitude",
+    "a_dependance",
     "prix_m2",
 ]
 
@@ -89,13 +90,19 @@ def clean_dvf(
     prix_m2_min: float = 3_000,
     prix_m2_max: float = 30_000,
 ) -> pd.DataFrame:
-    """Garde les ventes d'un appartement seul, avec prix au m² plausible."""
+    """Garde les ventes d'un appartement seul, avec prix au m² plausible.
+
+    Ajoute ``a_dependance`` : la vente inclut aussi une cave ou un parking.
+    """
     # Mutations à un seul bien principal, comptées avant tout filtrage pour
     # écarter aussi les ventes « appartement + local commercial ».
     nb_principaux = (
         df["type_local"].isin(TYPES_LOCAL_PRINCIPAUX).groupby(df["id_mutation"]).sum()
     )
     mutations_simples = nb_principaux.index[nb_principaux == 1]
+    # Calculé avant filtrage : les lignes « Dépendance » disparaissent ensuite.
+    mutations_avec_dependance = df.loc[df["type_local"] == "Dépendance", "id_mutation"]
+    df = df.assign(a_dependance=df["id_mutation"].isin(mutations_avec_dependance))
 
     df = df[
         df["id_mutation"].isin(mutations_simples)

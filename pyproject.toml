@@ -5,9 +5,11 @@ description = "API d'estimation de prix immobiliers"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "joblib>=1.6.0",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
 ]
 
 [project.scripts]
