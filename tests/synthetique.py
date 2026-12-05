@@ -10,7 +10,9 @@ def table_synthetique(n=300, seed=0):
     rng = np.random.default_rng(seed)
     code_postal = rng.choice(["75006", "75011", "75019"], size=n)
     surface = rng.uniform(15, 120, size=n)
-    base = pd.Series(code_postal).map({"75006": 14_000, "75011": 10_000, "75019": 8_000})
+    base = pd.Series(code_postal).map(
+        {"75006": 14_000, "75011": 10_000, "75019": 8_000}
+    )
     pieces = pd.array(np.ceil(surface / 25), dtype="Int64")
     pieces[:5] = pd.NA  # valeurs manquantes, comme dans DVF
     return pd.DataFrame(

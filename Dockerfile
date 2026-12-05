@@ -1,36 +1,44 @@
-FROM python:3.12-slim
+# --- Étape 1 : construction de l'environnement avec uv -----------------------
+FROM python:3.12-slim AS builder
 
 # uv copié depuis l'image officielle (version épinglée, comme en local)
-COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /bin/
 
 # Bytecode compilé à l'installation (démarrage plus rapide), copie des
-# paquets plutôt que liens (le cache uv n'est pas dans l'image finale),
-# Python de l'image utilisé tel quel (pas de téléchargement).
+# paquets plutôt que liens vers le cache, Python de l'image utilisé tel quel.
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=0
 
 WORKDIR /app
 
-# 1. Dépendances seules : cette couche n'est reconstruite que si
-#    pyproject.toml ou uv.lock changent, pas à chaque modification du code.
+# Dépendances seules : couche reconstruite uniquement si pyproject.toml ou
+# uv.lock changent. --no-default-groups : ni dev, ni data (pyarrow).
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-default-groups --no-install-project
 
-# 2. Code et modèle, puis installation du projet lui-même (rapide).
-#    Installation éditable : PROJECT_ROOT (data.py) pointe ainsi sur /app.
+# Code et modèle, puis installation du projet (éditable : PROJECT_ROOT
+# calculé dans data.py pointe ainsi sur /app).
 COPY README.md ./
 COPY src/ src/
 COPY models/ models/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-default-groups
+
+# --- Étape 2 : image finale, sans uv ------------------------------------------
+# Même image de base que le builder : le .venv référence /usr/local/bin/python3.12.
+FROM python:3.12-slim
+
+RUN useradd --system --no-create-home app
+
+WORKDIR /app
+COPY --from=builder /app /app
 
 ENV PATH="/app/.venv/bin:$PATH" \
     MODEL_PATH=/app/models/model.joblib
 
 # Utilisateur non root : l'application n'a besoin que de lire /app.
-RUN useradd --system --no-create-home app
 USER app
 
 EXPOSE 8000

@@ -16,13 +16,17 @@ API d'estimation de prix immobiliers. Python 3.12, géré avec `uv` (backend de 
 - La MAPE sur le prix total est mathématiquement égale à la MAPE sur prix_m2 (la surface se simplifie).
 - `src/prix_immo_api/api.py` : FastAPI. Le modèle est chargé une fois dans le `lifespan` (`app.state.modele`), depuis `MODEL_PATH` (défaut `models/model.joblib`) ; la version est lue dans le `metrics.json` voisin. Sans modèle, l'API démarre quand même : `/health` renvoie `modele_charge: false` et `/predict` répond 503. Le schéma `Appartement` (Pydantic) borne les entrées au périmètre d'entraînement (Paris, surface 9–300 m²) : élargir ces bornes suppose de réentraîner sur d'autres données.
 - Les tests (`tests/`) utilisent des tables construites à la main ou synthétiques (`tests/synthetique.py`, partagé) : ils ne doivent dépendre ni d'internet ni de `data/` / `models/`. Les tests de l'API entraînent un petit modèle dans `tmp_path` et y pointent `MODEL_PATH` ; utiliser `with TestClient(app)` pour que le lifespan s'exécute.
-- `Dockerfile` : `python:3.12-slim` + uv épinglé (même version qu'en local). Les dépendances sont installées dans une couche à part (`uv sync --no-install-project`) avant la copie du code, pour le cache. Le projet est installé en mode **éditable** : `PROJECT_ROOT` (calculé depuis `__file__` dans `data.py`) pointe ainsi sur `/app` ; une installation non éditable casserait les chemins par défaut (`MODEL_PATH` est quand même fixé explicitement dans l'image). Le HEALTHCHECK est en Python (pas de curl dans l'image slim) et échoue si `modele_charge` est faux.
+- Dépendances : principales = ce que l'API importe ; groupe `data` = pyarrow (parquet, utilisé seulement par `data.py` et `train.py`) ; groupe `dev` = pytest, httpx, ruff. `[tool.uv] default-groups = ["dev", "data"]` fait tout installer en local. Rien de ce dont l'API ou les tests ont besoin ne doit aller dans `data` : l'image n'installe aucun groupe.
+- `Dockerfile` en deux étapes. `builder` : `python:3.12-slim` + uv épinglé (même version qu'en local), dépendances dans une couche à part (`uv sync --frozen --no-default-groups --no-install-project`) avant la copie du code, pour le cache. Image finale : même base, ne reçoit que `/app` du builder (pas de uv). Les deux étapes doivent garder la même image de base et le chemin `/app` : le `.venv` référence `/usr/local/bin/python3.12`, et le projet est installé en mode **éditable** pour que `PROJECT_ROOT` (calculé depuis `__file__` dans `data.py`) pointe sur `/app` (`MODEL_PATH` est quand même fixé explicitement). `--no-default-groups` et non `--no-dev`, sinon le groupe `data` serait installé. HEALTHCHECK en Python (pas de curl dans l'image slim), échoue si `modele_charge` est faux. Image ~706 Mo.
+- CI (`.github/workflows/ci.yml`), sur push et pull request vers `main` : job `tests` (ruff check, ruff format --check, pytest), puis job `docker` (build, `/health` avec `modele_charge` à true, `/predict`). `astral-sh/setup-uv` ne publie pas de tag majeur : l'épingler en version exacte.
+- Ruff (règles E, F, I, B, UP, configurées dans `pyproject.toml`) : le code doit passer `ruff check` et `ruff format --check`, sinon la CI échoue.
 - `src/prix_immo_api/__init__.py` : `main()` encore placeholder.
 
 ## Commandes
 
 ```bash
-uv sync                                   # installer les dépendances (dont le groupe dev)
+uv sync                                   # installer les dépendances (groupes dev et data inclus)
+uv run ruff check --fix . && uv run ruff format .   # lint + formatage, à lancer avant de commiter
 uv run pytest                             # tous les tests
 uv run pytest tests/test_x.py::test_nom   # un seul test
 uv run python -m prix_immo_api.data      # télécharge DVF Paris, nettoie, écrit le parquet
@@ -32,6 +36,8 @@ docker build -t prix-immo-api . && docker run --rm -p 8000:8000 prix-immo-api
 uv run prix-immo-api                      # point d'entrée (prix_immo_api:main)
 uv add <paquet>                           # ajouter une dépendance (ne pas éditer pyproject.toml à la main)
 uv add --dev <paquet>                     # dépendance de développement
+uv add --group data <paquet>              # dépendance du pipeline de données uniquement
+gh run watch                              # suivre la CI après un push
 ```
 
 ## Conventions

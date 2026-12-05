@@ -8,7 +8,6 @@ dependencies = [
     "fastapi>=0.165.2",
     "joblib>=1.6.0",
     "pandas>=3.1.2",
-    "pyarrow>=26.0.1",
     "requests>=2.34.2",
     "scikit-learn>=1.9.1",
     "uvicorn[standard]>=0.55.0",
@@ -21,8 +20,26 @@ prix-immo-api = "prix_immo_api:main"
 requires = ["uv_build>=0.12.21,<0.13.0"]
 build-backend = "uv_build"
 
+[tool.uv]
+# En local, « uv sync » installe aussi le groupe data (pipeline et entraînement).
+# L'image Docker n'installe aucun groupe (--no-default-groups).
+default-groups = ["dev", "data"]
+
 [dependency-groups]
+# Lecture/écriture parquet (data.py, train.py) : inutile à l'API.
+data = [
+    "pyarrow>=26.0.1",
+]
 dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
+    "ruff>=0.17.6",
 ]
+
+[tool.ruff.lint]
+# E/F : erreurs pycodestyle et pyflakes ; I : tri des imports ;
+# B : bugs probables (bugbear) ; UP : syntaxe Python moderne (pyupgrade).
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["prix_immo_api", "tests"]

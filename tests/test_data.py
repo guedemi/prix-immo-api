@@ -4,7 +4,9 @@ import pytest
 from prix_immo_api.data import COLONNES, clean_dvf
 
 
-def ligne(id_mutation, type_local="Appartement", surface=50.0, valeur=500_000.0, **autres):
+def ligne(
+    id_mutation, type_local="Appartement", surface=50.0, valeur=500_000.0, **autres
+):
     """Une ligne DVF brute (Paris 11e par défaut)."""
     return {
         "id_mutation": id_mutation,

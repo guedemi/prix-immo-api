@@ -1,5 +1,7 @@
 # prix-immo-api
 
+[![CI](https://github.com/guedemi/prix-immo-api/actions/workflows/ci.yml/badge.svg)](https://github.com/guedemi/prix-immo-api/actions/workflows/ci.yml)
+
 Estimation du prix au m² des appartements à Paris à partir des ventes réelles enregistrées par l'administration fiscale.
 
 Le projet contient le pipeline de données, l'entraînement du modèle et une API FastAPI qui sert les prédictions.
@@ -28,6 +30,14 @@ Il faut [uv](https://docs.astral.sh/uv/).
 uv sync
 ```
 
+Les dépendances sont réparties en trois ensembles :
+
+| Ensemble | Contenu | Installé par `uv sync` | Dans l'image Docker |
+|---|---|---|---|
+| principal | API et modèle (FastAPI, scikit-learn, pandas…) | oui | oui |
+| groupe `data` | pyarrow, pour lire et écrire le parquet (téléchargement, entraînement) | oui | non |
+| groupe `dev` | pytest, httpx, ruff | oui | non |
+
 ## Utilisation
 
 ```bash
@@ -40,7 +50,13 @@ uv run python -m prix_immo_api.train
 
 # Tests (sans internet ni données)
 uv run pytest
+
+# Lint et formatage (vérifiés par la CI)
+uv run ruff check .
+uv run ruff format .
 ```
+
+La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health` et `/predict` dans le conteneur.
 
 Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko) et ses métriques (`metrics.json`) le sont, pour que l'image Docker se construise sans réentraîner.
 
@@ -92,7 +108,7 @@ curl -X POST http://127.0.0.1:8000/predict \
        "latitude": 48.859, "longitude": 2.38, "a_dependance": true}'
 ```
 
-Taille de l'image : environ 1 Go, dont près de 600 Mo de dépendances Python (pyarrow, scipy, pandas, scikit-learn).
+Taille de l'image : environ 700 Mo. Le build se fait en deux étapes : uv n'est utilisé que pour construire l'environnement et n'est pas dans l'image finale. pyarrow n'y est pas installé, car l'API n'en a pas besoin.
 
 ## Modèle
 

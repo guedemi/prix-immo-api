@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Un nouveau push sur la même branche annule l'exécution en cours.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv ne publie pas de tag majeur (v10) : version exacte.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Installer les dépendances
+        run: uv sync --frozen --all-groups
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Formatage
+        run: uv run ruff format --check .
+
+      - name: Tests
+        run: uv run pytest
+
+  docker:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construire l'image
+        run: docker build -t prix-immo-api .
+
+      - name: Lancer le conteneur
+        run: docker run -d --name api -p 8000:8000 prix-immo-api
+
+      - name: Attendre que le modèle soit chargé
+        run: |
+          for i in $(seq 30); do
+            if curl -sf http://127.0.0.1:8000/health | jq -e '.modele_charge == true'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "L'API n'a pas signalé de modèle chargé en 60 s" >&2
+          exit 1
+
+      - name: Appeler /predict
+        run: |
+          curl -sf -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+                 "latitude": 48.859, "longitude": 2.38, "a_dependance": true}' \
+            | tee /dev/stderr | jq -e '.prix_m2 > 0 and .prix_total > 0'
+
+      - name: Logs du conteneur
+        if: failure()
+        run: docker logs api
+
+      - name: Arrêter le conteneur
+        if: always()
+        run: docker stop api || true

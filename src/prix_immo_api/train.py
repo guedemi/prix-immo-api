@@ -57,7 +57,9 @@ def construire_pipeline() -> Pipeline:
                 "categorielles",
                 # Code postal inconnu à l'entraînement → valeur manquante,
                 # que le gradient boosting sait traiter.
-                OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=np.nan),
+                OrdinalEncoder(
+                    handle_unknown="use_encoded_value", unknown_value=np.nan
+                ),
                 CATEGORIELLES,
             )
         ],
@@ -76,9 +78,7 @@ def construire_pipeline() -> Pipeline:
 def predire_reference(train: pd.DataFrame, df: pd.DataFrame) -> np.ndarray:
     """Médiane du prix au m² par code postal (médiane globale si inconnu)."""
     medianes = train.groupby("code_postal")[CIBLE].median()
-    return (
-        df["code_postal"].map(medianes).fillna(train[CIBLE].median()).to_numpy()
-    )
+    return df["code_postal"].map(medianes).fillna(train[CIBLE].median()).to_numpy()
 
 
 def metriques(test: pd.DataFrame, pred_m2: np.ndarray) -> dict[str, float]:
@@ -103,7 +103,9 @@ def main() -> None:
     pipeline.fit(preparer_X(train), train[CIBLE])
 
     resultats = {
-        "reference_mediane_code_postal": metriques(test, predire_reference(train, test)),
+        "reference_mediane_code_postal": metriques(
+            test, predire_reference(train, test)
+        ),
         "hist_gradient_boosting": metriques(test, pipeline.predict(preparer_X(test))),
     }
     infos = {
@@ -131,7 +133,9 @@ def main() -> None:
             f"{nom:32} MAE {m['mae_eur_m2']:>7,.0f} €/m²   "
             f"MAPE prix total {m['mape_prix_total']:.1%}"
         )
-    print(f"Écrit : {Path('models') / 'model.joblib'}, {Path('models') / 'metrics.json'}")
+    print(
+        f"Écrit : {Path('models') / 'model.joblib'}, {Path('models') / 'metrics.json'}"
+    )
 
 
 if __name__ == "__main__":
