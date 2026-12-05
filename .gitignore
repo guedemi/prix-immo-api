@@ -1,0 +1,35 @@
+# Données et modèles (non versionnés)
+data/
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+wheels/
+
+# Tests / couverture / outils
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Secrets / IDE / OS
+.env
+.vscode/
+.idea/
+.DS_Store

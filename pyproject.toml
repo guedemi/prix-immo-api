@@ -1,0 +1,19 @@
+[project]
+name = "prix-immo-api"
+version = "0.1.0"
+description = "API d'estimation de prix immobiliers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+prix-immo-api = "prix_immo_api:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
