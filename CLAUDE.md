@@ -12,9 +12,11 @@ API d'estimation de prix immobiliers. Python 3.12, géré avec `uv` (backend de 
 - Règle de nettoyage non évidente : dans DVF, `valeur_fonciere` est le prix total de la mutation, répété sur chaque ligne. On exclut les mutations à plusieurs biens principaux (`TYPES_LOCAL_PRINCIPAUX`), mais on garde celles avec dépendances (caves, parkings) : elles représentent ~65 % des ventes parisiennes.
 - Les bornes de `clean_dvf` (prix_m2 3 000–30 000 €) sont calibrées pour Paris.
 - `src/prix_immo_api/train.py` : prédit `prix_m2` avec un `Pipeline` scikit-learn (`OrdinalEncoder` sur `code_postal` → `HistGradientBoostingRegressor` qui le traite comme catégoriel, `loss="absolute_error"` retenu car il baisse la MAE sur 2025). Toute prédiction doit passer par `preparer_X` (types attendus). Découpage **temporel** volontaire (train 2023-2024, test 2025) : ne pas le remplacer par un découpage aléatoire. Référence à battre : médiane du prix_m2 par code postal.
-- Les tests (`tests/`) utilisent des tables construites à la main ou synthétiques : ils ne doivent dépendre ni d'internet ni de `data/` / `models/`.
+- `metrics.json` contient un champ `version` (horodatage UTC de l'entraînement) que l'API renvoie avec chaque prédiction.
 - La MAPE sur le prix total est mathématiquement égale à la MAPE sur prix_m2 (la surface se simplifie).
-- `src/prix_immo_api/__init__.py` : `main()` encore placeholder. Framework d'API pas encore choisi : demander avant d'en imposer un.
+- `src/prix_immo_api/api.py` : FastAPI. Le modèle est chargé une fois dans le `lifespan` (`app.state.modele`), depuis `MODEL_PATH` (défaut `models/model.joblib`) ; la version est lue dans le `metrics.json` voisin. Sans modèle, l'API démarre quand même : `/health` renvoie `modele_charge: false` et `/predict` répond 503. Le schéma `Appartement` (Pydantic) borne les entrées au périmètre d'entraînement (Paris, surface 9–300 m²) : élargir ces bornes suppose de réentraîner sur d'autres données.
+- Les tests (`tests/`) utilisent des tables construites à la main ou synthétiques (`tests/synthetique.py`, partagé) : ils ne doivent dépendre ni d'internet ni de `data/` / `models/`. Les tests de l'API entraînent un petit modèle dans `tmp_path` et y pointent `MODEL_PATH` ; utiliser `with TestClient(app)` pour que le lifespan s'exécute.
+- `src/prix_immo_api/__init__.py` : `main()` encore placeholder.
 
 ## Commandes
 
@@ -24,6 +26,7 @@ uv run pytest                             # tous les tests
 uv run pytest tests/test_x.py::test_nom   # un seul test
 uv run python -m prix_immo_api.data      # télécharge DVF Paris, nettoie, écrit le parquet
 uv run python -m prix_immo_api.train     # entraîne et évalue, écrit models/model.joblib + metrics.json
+uv run uvicorn prix_immo_api.api:app --reload   # API sur :8000, doc sur /docs
 uv run prix-immo-api                      # point d'entrée (prix_immo_api:main)
 uv add <paquet>                           # ajouter une dépendance (ne pas éditer pyproject.toml à la main)
 uv add --dev <paquet>                     # dépendance de développement

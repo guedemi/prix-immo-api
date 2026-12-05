@@ -2,7 +2,7 @@
 
 Estimation du prix au m² des appartements à Paris à partir des ventes réelles enregistrées par l'administration fiscale.
 
-À terme, le modèle sera exposé par une API. Pour l'instant, le projet contient le pipeline de données et l'entraînement du modèle.
+Le projet contient le pipeline de données, l'entraînement du modèle et une API FastAPI qui sert les prédictions.
 
 ## Données
 
@@ -43,6 +43,34 @@ uv run pytest
 ```
 
 Les dossiers `data/` et `models/` ne sont pas versionnés.
+
+## API
+
+Le modèle doit d'abord avoir été entraîné (voir ci-dessus).
+
+```bash
+uv run uvicorn prix_immo_api.api:app --reload
+```
+
+La documentation interactive est sur http://127.0.0.1:8000/docs. Le modèle est lu dans la variable d'environnement `MODEL_PATH` (par défaut `models/model.joblib`), et sa version dans le `metrics.json` du même dossier.
+
+Exemple d'appel :
+
+```bash
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+       "latitude": 48.859, "longitude": 2.38, "a_dependance": true}'
+```
+
+```json
+{"prix_m2": 10158.0, "prix_total": 457100, "version_modele": "20261205-202950"}
+```
+
+| Route | Rôle |
+|---|---|
+| `POST /predict` | Prix au m², prix total et version du modèle. Réponse 422 si une valeur sort des bornes (surface 9–300 m², 1–20 pièces, code postal parisien, coordonnées dans Paris) ; 503 si le modèle n'est pas chargé. |
+| `GET /health` | Statut de l'API et chargement du modèle. |
 
 ## Modèle
 

@@ -7,6 +7,7 @@ l'erreur dans les conditions d'une mise en production (prédire le futur).
 """
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import joblib
@@ -106,6 +107,8 @@ def main() -> None:
         "hist_gradient_boosting": metriques(test, pipeline.predict(preparer_X(test))),
     }
     infos = {
+        # Horodatage UTC de l'entraînement : renvoyé par l'API avec chaque prédiction.
+        "version": datetime.now(UTC).strftime("%Y%m%d-%H%M%S"),
         "train": {"annees": list(ANNEES_TRAIN), "lignes": len(train)},
         "test": {"annees": [ANNEE_TEST], "lignes": len(test)},
         "variables": VARIABLES,

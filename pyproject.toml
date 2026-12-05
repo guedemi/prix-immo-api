@@ -5,11 +5,13 @@ description = "API d'estimation de prix immobiliers"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.165.2",
     "joblib>=1.6.0",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "requests>=2.34.2",
     "scikit-learn>=1.9.1",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 [project.scripts]
@@ -21,5 +23,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]
