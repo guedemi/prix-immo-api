@@ -42,7 +42,7 @@ uv run python -m prix_immo_api.train
 uv run pytest
 ```
 
-Les dossiers `data/` et `models/` ne sont pas versionnés.
+Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko) et ses métriques (`metrics.json`) le sont, pour que l'image Docker se construise sans réentraîner.
 
 ## API
 
@@ -71,6 +71,28 @@ curl -X POST http://127.0.0.1:8000/predict \
 |---|---|
 | `POST /predict` | Prix au m², prix total et version du modèle. Réponse 422 si une valeur sort des bornes (surface 9–300 m², 1–20 pièces, code postal parisien, coordonnées dans Paris) ; 503 si le modèle n'est pas chargé. |
 | `GET /health` | Statut de l'API et chargement du modèle. |
+
+## Docker
+
+L'image embarque le code et le modèle versionné dans `models/`. Elle tourne avec un utilisateur non root et vérifie `/health` toutes les 30 secondes.
+
+```bash
+docker build -t prix-immo-api .
+docker run --rm -p 8000:8000 prix-immo-api
+```
+
+Puis, dans un autre terminal :
+
+```bash
+curl http://127.0.0.1:8000/health
+
+curl -X POST http://127.0.0.1:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+       "latitude": 48.859, "longitude": 2.38, "a_dependance": true}'
+```
+
+Taille de l'image : environ 1 Go, dont près de 600 Mo de dépendances Python (pyarrow, scipy, pandas, scikit-learn).
 
 ## Modèle
 

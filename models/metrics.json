@@ -1,0 +1,37 @@
+{
+  "version": "20261205-202950",
+  "train": {
+    "annees": [
+      2023,
+      2024
+    ],
+    "lignes": 51036
+  },
+  "test": {
+    "annees": [
+      2025
+    ],
+    "lignes": 28238
+  },
+  "variables": [
+    "code_postal",
+    "surface_reelle_bati",
+    "nombre_pieces_principales",
+    "latitude",
+    "longitude",
+    "a_dependance"
+  ],
+  "cible": "prix_m2",
+  "loss": "absolute_error",
+  "scikit_learn": "1.9.1",
+  "metriques_test": {
+    "reference_mediane_code_postal": {
+      "mae_eur_m2": 1858.6,
+      "mape_prix_total": 0.2007
+    },
+    "hist_gradient_boosting": {
+      "mae_eur_m2": 1685.0,
+      "mape_prix_total": 0.1832
+    }
+  }
+}

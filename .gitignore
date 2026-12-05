@@ -1,6 +1,12 @@
-# Données et modèles (non versionnés)
+# Données (non versionnées)
 data/
-models/
+
+# Modèles : seul le modèle servi et ses métriques sont versionnés (< 10 Mo).
+# « models/* » et non « models/ » : git ne peut pas réinclure un fichier
+# dont le dossier parent est ignoré.
+models/*
+!models/model.joblib
+!models/metrics.json
 
 # Python
 __pycache__/

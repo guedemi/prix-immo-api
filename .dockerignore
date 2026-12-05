@@ -1,0 +1,25 @@
+# Données brutes et transformées : inutiles pour servir le modèle
+data/
+
+# Environnement et historique locaux
+.venv/
+.git/
+.gitignore
+
+# Tests (non exécutés dans l'image)
+tests/
+
+# Caches
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets, IDE, outils
+.env
+.vscode/
+.idea/
+.claude/
+.DS_Store
