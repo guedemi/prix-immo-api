@@ -110,6 +110,31 @@ curl -X POST http://127.0.0.1:8000/predict \
 
 Taille de l'image : environ 700 Mo. Le build se fait en deux étapes : uv n'est utilisé que pour construire l'environnement et n'est pas dans l'image finale. pyarrow n'y est pas installé, car l'API n'en a pas besoin.
 
+## Utiliser l'image publiée
+
+À chaque push sur `main`, une fois les tests passés, la CI publie l'image sur le GitHub Container Registry. Elle est publique : pas besoin de cloner le dépôt, ni de construire l'image, ni de se connecter.
+
+```bash
+docker pull ghcr.io/guedemi/prix-immo-api:latest
+docker run --rm -p 8000:8000 ghcr.io/guedemi/prix-immo-api:latest
+```
+
+L'API est alors disponible sur http://127.0.0.1:8000 (voir l'exemple d'appel dans la section [API](#api)).
+
+Deux tags sont publiés :
+
+| Tag | Désigne | Usage |
+|---|---|---|
+| `latest` | la dernière image publiée depuis `main` ; change à chaque publication | essai rapide |
+| `sha-<commit court>`, par exemple `sha-d550538` | l'image construite à partir de ce commit, à jamais | déploiement, retour arrière |
+
+Pour savoir de quel commit vient une image `latest` :
+
+```bash
+docker image inspect ghcr.io/guedemi/prix-immo-api:latest \
+  --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
 ## Modèle
 
 - Cible : prix au m².
