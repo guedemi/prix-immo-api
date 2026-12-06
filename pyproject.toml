@@ -5,6 +5,7 @@ description = "API d'estimation de prix immobiliers"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.17.0",
     "fastapi>=0.165.2",
     "joblib>=1.6.0",
     "pandas>=3.1.2",

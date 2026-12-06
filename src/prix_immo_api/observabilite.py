@@ -12,7 +12,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 from starlette.routing import Match
 
 # --- Logs --------------------------------------------------------------------
@@ -79,6 +79,22 @@ PRIX_M2 = Histogram(
 )
 ERREURS_VALIDATION = Counter(
     "erreurs_validation", "Requêtes rejetées par la validation (422)", ["route"]
+)
+
+# --- Appels au LLM (/explain) ---
+LLM_APPELS = Counter(
+    "llm_appels", "Appels à l'API Claude par statut (succes, refus…)", ["statut"]
+)
+LLM_TOKENS = Counter(
+    "llm_tokens", "Tokens consommés par les appels à l'API Claude", ["type"]
+)
+LLM_LATENCE = Histogram(
+    "llm_latence_seconds",
+    "Latence des appels à l'API Claude",
+    buckets=(0.5, 1, 2, 3, 5, 8, 12, 15, 20, 30),
+)
+EXPLAIN_QUOTA_RESTANT = Gauge(
+    "explain_quota_restant", "Appels /explain restants aujourd'hui (UTC)"
 )
 
 

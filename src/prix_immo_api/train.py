@@ -128,7 +128,16 @@ def main() -> None:
     )
     # Référence pour la détection de dérive (drift.py) : distributions des
     # variables sur les données d'entraînement.
-    reference = {"version": version, **calculer_reference(train)}
+    reference = {
+        "version": version,
+        **calculer_reference(train),
+        # Prix au m² médian par code postal sur l'entraînement : repère de
+        # comparaison donné à /explain (même calcul que la référence à battre).
+        "prix_m2_median_code_postal": {
+            cp: round(float(m))
+            for cp, m in train.groupby("code_postal")[CIBLE].median().items()
+        },
+    }
     (MODELS_DIR / "reference_stats.json").write_text(
         json.dumps(reference, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

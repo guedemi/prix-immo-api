@@ -18,6 +18,10 @@ def client(tmp_path, monkeypatch):
     joblib.dump(pipeline, chemin)
     (tmp_path / "metrics.json").write_text(json.dumps({"version": "test-v1"}))
     monkeypatch.setenv("MODEL_PATH", str(chemin))
+    # Jamais d'appel réel à l'API Claude dans les tests, même si une clé est
+    # définie sur la machine : sans identifiant, aucun client n'est créé.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     # Le bloc « with » déclenche le lifespan, donc le chargement du modèle.
     with TestClient(app) as client:
         yield client

@@ -25,6 +25,8 @@ NUMERIQUES = [
     "longitude",
 ]
 CATEGORIELLES = ["code_postal", "a_dependance"]
+# Routes dont les logs contiennent les entrées d'une prédiction.
+ROUTES_PREDICTION = ("/predict", "/explain")
 
 SEUIL_PSI = 0.2
 # Proportion plancher : évite ln(0) quand un intervalle ou une modalité est vide.
@@ -103,7 +105,7 @@ def analyser(entrees: pd.DataFrame, reference: dict, seuil: float = SEUIL_PSI):
 
 
 def lire_entrees(chemin: Path) -> pd.DataFrame:
-    """Entrées des appels /predict réussis, lues dans un fichier de logs JSONL.
+    """Entrées des prédictions réussies (/predict, /explain), lues dans des logs JSONL.
 
     Les lignes non JSON (démarrage d'uvicorn, préfixes ajoutés par un
     hébergeur) sont ignorées : on lit à partir de la première accolade.
@@ -118,7 +120,7 @@ def lire_entrees(chemin: Path) -> pd.DataFrame:
                 log = json.loads(ligne[debut:])
             except json.JSONDecodeError:
                 continue
-            if log.get("route") == "/predict" and log.get("statut") == 200:
+            if log.get("route") in ROUTES_PREDICTION and log.get("statut") == 200:
                 entrees.append(log["entrees"])
     return pd.DataFrame(entrees, columns=NUMERIQUES + CATEGORIELLES)
 

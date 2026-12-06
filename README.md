@@ -91,10 +91,50 @@ curl -X POST http://127.0.0.1:8000/predict \
 | Route | Rôle |
 |---|---|
 | `POST /predict` | Prix au m², prix total et version du modèle. Réponse 422 si une valeur sort des bornes (surface 9–300 m², 1–20 pièces, code postal parisien, coordonnées dans Paris) ; 503 si le modèle n'est pas chargé. |
+| `POST /explain` | Même entrée et même prédiction que `/predict`, plus une explication rédigée par Claude (voir [/explain](#explain)). 429 au-delà de 200 appels par jour. |
 | `GET /health` | Statut de l'API, chargement du modèle, version du modèle et commit de l'image. |
 | `GET /metrics` | Métriques Prometheus (voir [Monitoring](#monitoring)). |
 
 L'API écoute sur le port donné par la variable d'environnement `PORT` (fournie par Render), ou sur 8000 par défaut.
+
+### /explain
+
+`POST /explain` reçoit le même appartement que `/predict`. Il renvoie la même prédiction, le prix au m² médian du code postal (ventes 2023-2024) et une explication en 3 ou 4 phrases rédigée par Claude (`claude-opus-5-5`, effort `low`). L'explication compare l'estimation à la médiane de l'arrondissement, n'utilise que les chiffres fournis et rappelle ce que le modèle ignore (étage, état du logement, DPE).
+
+```json
+{"prix_m2": 10158.0, "prix_total": 457100, "version_modele": "20261206-222943",
+ "prix_m2_median_code_postal": 10021.0,
+ "explication": "…", "raison": null}
+```
+
+**La prédiction est toujours renvoyée.** Si l'explication ne peut pas être produite, `explication` vaut `null` et `raison` dit pourquoi :
+
+| `raison` | Cause |
+|---|---|
+| `cle_absente` | ni `ANTHROPIC_API_KEY` ni `ANTHROPIC_AUTH_TOKEN` n'est définie (aucun appel n'est fait) |
+| `delai_depasse` | pas de réponse en 15 s, après une nouvelle tentative |
+| `refus` | Claude a refusé, y compris après le repli automatique sur un autre modèle |
+| `tronquee` | réponse coupée par la limite de longueur |
+| `erreur_authentification`, `erreur_limite_debit`, `erreur_api`, `erreur_connexion` | erreur renvoyée par l'API Claude ou réseau |
+
+**Configuration :** définir la variable d'environnement `ANTHROPIC_API_KEY` sur le serveur (sur Render : **Environment** du service). Sans elle, `/explain` fonctionne mais renvoie toujours `raison: "cle_absente"`.
+
+**Repli en cas de refus :** l'appel active le repli côté serveur (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). Si Claude Opus 5.5 refuse la demande, l'API Claude la relance automatiquement sur le modèle recommandé pour ce type de refus. Le log indique alors `llm_repli: true` et le modèle qui a répondu.
+
+#### Coût et garde-fous
+
+Claude Opus 5.5 coûte 4 $ par million de tokens en entrée et 20 $ en sortie. Une explication consomme quelques centaines de tokens d'entrée et quelques centaines de tokens de sortie (le texte, plus la réflexion du modèle, toujours active). Cela fait **de l'ordre de 0,01 $ par appel** : c'est une estimation, à vérifier avec les métriques `llm_tokens_total` une fois en production.
+
+| Garde-fou | Valeur |
+|---|---|
+| Plafond d'appels | 200 `/explain` par jour (UTC) ; au-delà, réponse **429** avec un en-tête `Retry-After`. `/predict` reste disponible. |
+| Longueur maximale | `max_tokens = 2048`, soit environ 0,04 $ de sortie au plus par tentative |
+| Effort | `low` : moins de réflexion, donc moins de tokens et de latence |
+| Délai | 15 s par tentative, une seule nouvelle tentative (30 s au pire) |
+
+Au pire, avec un repli à chaque appel et des réponses de longueur maximale, le plafond limite la dépense à environ 20 $ par jour ; en usage normal, elle est de l'ordre de 2 $ par jour à plafond atteint.
+
+Le compteur du plafond est **en mémoire** : il repart de zéro à chaque redémarrage (redéploiement, réveil de l'instance gratuite) et n'est pas partagé entre plusieurs processus. Pour une limite stricte, fixer aussi une limite de dépense dans la console Anthropic.
 
 ## Docker
 
@@ -167,6 +207,12 @@ En local : `docker logs <conteneur>`, ou la sortie du terminal d'`uvicorn`.
 | `http_request_duration_seconds{methode, route}` | histogramme | latence par route |
 | `prix_m2_predit` | histogramme | distribution des prix au m² prédits |
 | `erreurs_validation_total{route}` | compteur | requêtes rejetées en 422 |
+| `llm_appels_total{statut}` | compteur | appels à l'API Claude par `/explain`, par statut (`succes`, `refus`, `delai_depasse`…) |
+| `llm_tokens_total{type}` | compteur | tokens consommés (`entree`, `sortie`), toutes tentatives comprises |
+| `llm_latence_seconds` | histogramme | durée des appels à l'API Claude |
+| `explain_quota_restant` | jauge | appels `/explain` restants aujourd'hui |
+
+Les logs de `/explain` contiennent aussi `llm_statut`, `llm_modele`, `llm_repli`, `llm_tokens_entree`, `llm_tokens_sortie` et `llm_latence_ms`.
 
 Les chemins qui ne correspondent à aucune route sont regroupés sous `route="inconnue"`.
 
