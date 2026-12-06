@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Construire l'image
-        run: docker build -t prix-immo-api .
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t prix-immo-api .
 
       - name: Lancer le conteneur
         run: docker run -d --name api -p 8000:8000 prix-immo-api
@@ -52,7 +52,8 @@ jobs:
       - name: Attendre que le modèle soit chargé
         run: |
           for i in $(seq 30); do
-            if curl -sf http://127.0.0.1:8000/health | jq -e '.modele_charge == true'; then
+            if curl -sf http://127.0.0.1:8000/health \
+              | jq -e --arg sha "$GITHUB_SHA" '.modele_charge == true and .commit == $sha'; then
               exit 0
             fi
             sleep 2
@@ -117,3 +118,56 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          build-args: GIT_SHA=${{ github.sha }}
+
+  deploy:
+    needs: publish
+    # Uniquement après un push sur main, jamais sur une pull request.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.RENDER_URL }}
+    env:
+      RENDER_URL: ${{ vars.RENDER_URL }}
+    steps:
+      - name: Déclencher le déploiement sur Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ] || [ -z "$RENDER_URL" ]; then
+            echo "Secret RENDER_DEPLOY_HOOK ou variable RENDER_URL manquant" >&2
+            exit 1
+          fi
+          # Même tag que metadata-action (type=sha : commit court, 7 caractères).
+          image="ghcr.io/guedemi/prix-immo-api:sha-${GITHUB_SHA::7}"
+          # Render exige imgURL encodé pour une URL (/ → %2F, : → %3A).
+          img_url=$(jq -rn --arg v "$image" '$v | @uri')
+          echo "Image déployée : $image"
+          curl -sS --fail-with-body -X POST "${RENDER_DEPLOY_HOOK}&imgURL=${img_url}"
+          echo
+
+      - name: Attendre que Render serve le nouveau commit (10 min max)
+        run: |
+          fin=$((SECONDS + 600))
+          while [ $SECONDS -lt $fin ]; do
+            # --max-time 90 : une instance gratuite endormie met ~1 min à se réveiller.
+            reponse=$(curl -s --max-time 90 "$RENDER_URL/health" || true)
+            echo "$(date +%T) $reponse"
+            if echo "$reponse" | jq -e --arg sha "$GITHUB_SHA" \
+                '.modele_charge == true and .commit == $sha' > /dev/null 2>&1; then
+              echo "Nouveau commit en ligne."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Le commit $GITHUB_SHA n'est pas en ligne après 10 minutes" >&2
+          exit 1
+
+      - name: Appeler /predict en production
+        run: |
+          curl -sS --fail-with-body --max-time 30 -X POST "$RENDER_URL/predict" \
+            -H "Content-Type: application/json" \
+            -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+                 "latitude": 48.859, "longitude": 2.38, "a_dependance": true}' \
+            | tee /dev/stderr | jq -e '.prix_m2 > 0 and .prix_total > 0'

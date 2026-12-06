@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/guedemi/prix-immo-api/actions/workflows/ci.yml/badge.svg)](https://github.com/guedemi/prix-immo-api/actions/workflows/ci.yml)
 
+**API en ligne : https://prix-immo-api.onrender.com** · [documentation interactive (`/docs`)](https://prix-immo-api.onrender.com/docs)
+
+> L'API est hébergée sur une instance gratuite de Render, mise en veille après 15 minutes sans trafic. La première requête après une pause peut prendre **environ 1 minute**, le temps du réveil. Les suivantes sont immédiates.
+
 Estimation du prix au m² des appartements à Paris à partir des ventes réelles enregistrées par l'administration fiscale.
 
 Le projet contient le pipeline de données, l'entraînement du modèle et une API FastAPI qui sert les prédictions.
@@ -56,7 +60,7 @@ uv run ruff check .
 uv run ruff format .
 ```
 
-La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health` et `/predict` dans le conteneur.
+La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health` et `/predict` dans le conteneur. Sur un push vers `main`, elle publie l'image sur ghcr.io, puis la déploie sur Render. Elle attend alors (10 minutes au plus) que `/health` en production renvoie le nouveau commit, et termine par un appel à `/predict`.
 
 Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko) et ses métriques (`metrics.json`) le sont, pour que l'image Docker se construise sans réentraîner.
 
@@ -86,7 +90,9 @@ curl -X POST http://127.0.0.1:8000/predict \
 | Route | Rôle |
 |---|---|
 | `POST /predict` | Prix au m², prix total et version du modèle. Réponse 422 si une valeur sort des bornes (surface 9–300 m², 1–20 pièces, code postal parisien, coordonnées dans Paris) ; 503 si le modèle n'est pas chargé. |
-| `GET /health` | Statut de l'API et chargement du modèle. |
+| `GET /health` | Statut de l'API, chargement du modèle, version du modèle et commit de l'image. |
+
+L'API écoute sur le port donné par la variable d'environnement `PORT` (fournie par Render), ou sur 8000 par défaut.
 
 ## Docker
 

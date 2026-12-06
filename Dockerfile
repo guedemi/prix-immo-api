@@ -41,11 +41,19 @@ ENV PATH="/app/.venv/bin:$PATH" \
 # Utilisateur non root : l'application n'a besoin que de lire /app.
 USER app
 
+# Port d'écoute : variable PORT si elle est fournie (Render : 10000), sinon 8000.
 EXPOSE 8000
 
-# Pas de curl dans l'image slim : vérification en Python. Échoue aussi si
-# l'API répond mais sans modèle chargé.
+# Pas de curl dans l'image slim : vérification en Python, sur le même port
+# que l'API. Échoue aussi si l'API répond mais sans modèle chargé.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD ["python", "-c", "import json, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); exit(0 if json.load(r)['modele_charge'] else 1)"]
+    CMD ["python", "-c", "import json, os, urllib.request; r = urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('PORT', '8000')}/health\", timeout=3); exit(0 if json.load(r)['modele_charge'] else 1)"]
 
-CMD ["uvicorn", "prix_immo_api.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# Commit source, renvoyé par /health : permet de vérifier quelle image tourne.
+# Placé en dernier : il change à chaque commit sans invalider le cache des
+# couches précédentes.
+ARG GIT_SHA=inconnu
+ENV GIT_SHA=$GIT_SHA
+
+# Forme shell pour substituer ${PORT} ; exec garde uvicorn en PID 1 (signaux).
+CMD ["sh", "-c", "exec uvicorn prix_immo_api.api:app --host 0.0.0.0 --port ${PORT:-8000}"]

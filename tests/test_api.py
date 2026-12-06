@@ -52,10 +52,16 @@ def test_code_postal_hors_paris(client):
     assert reponse.status_code == 422
 
 
-def test_health(client):
+def test_health(client, monkeypatch):
+    monkeypatch.setenv("GIT_SHA", "abc1234")
     reponse = client.get("/health")
     assert reponse.status_code == 200
-    assert reponse.json() == {"status": "ok", "modele_charge": True}
+    assert reponse.json() == {
+        "status": "ok",
+        "modele_charge": True,
+        "version_modele": "test-v1",
+        "commit": "abc1234",
+    }
 
 
 def test_sans_modele(tmp_path, monkeypatch):

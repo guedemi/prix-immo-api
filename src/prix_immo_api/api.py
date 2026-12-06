@@ -107,4 +107,11 @@ def predict(appartement: Appartement, request: Request) -> Estimation:
 
 @app.get("/health")
 def health(request: Request) -> dict:
-    return {"status": "ok", "modele_charge": request.app.state.modele is not None}
+    return {
+        "status": "ok",
+        "modele_charge": request.app.state.modele is not None,
+        "version_modele": request.app.state.version,
+        # Commit de l'image (variable GIT_SHA fixée au build Docker) : permet
+        # à la CI de vérifier que le déploiement sert bien le nouveau commit.
+        "commit": os.environ.get("GIT_SHA", "inconnu"),
+    }
