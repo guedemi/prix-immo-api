@@ -8,7 +8,6 @@ l'erreur dans les conditions d'une mise en production (prédire le futur).
 
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
 import joblib
 import numpy as np
@@ -21,6 +20,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
 
 from prix_immo_api.data import PROCESSED_DIR, PROJECT_ROOT
+from prix_immo_api.drift import calculer_reference
 
 MODELS_DIR = PROJECT_ROOT / "models"
 
@@ -108,9 +108,10 @@ def main() -> None:
         ),
         "hist_gradient_boosting": metriques(test, pipeline.predict(preparer_X(test))),
     }
+    # Horodatage UTC de l'entraînement : renvoyé par l'API avec chaque prédiction.
+    version = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     infos = {
-        # Horodatage UTC de l'entraînement : renvoyé par l'API avec chaque prédiction.
-        "version": datetime.now(UTC).strftime("%Y%m%d-%H%M%S"),
+        "version": version,
         "train": {"annees": list(ANNEES_TRAIN), "lignes": len(train)},
         "test": {"annees": [ANNEE_TEST], "lignes": len(test)},
         "variables": VARIABLES,
@@ -125,6 +126,12 @@ def main() -> None:
     (MODELS_DIR / "metrics.json").write_text(
         json.dumps(infos, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+    # Référence pour la détection de dérive (drift.py) : distributions des
+    # variables sur les données d'entraînement.
+    reference = {"version": version, **calculer_reference(train)}
+    (MODELS_DIR / "reference_stats.json").write_text(
+        json.dumps(reference, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
     print(f"Entraînement {ANNEES_TRAIN} : {len(train):,} lignes")
     print(f"Test {ANNEE_TEST} : {len(test):,} lignes")
@@ -133,9 +140,7 @@ def main() -> None:
             f"{nom:32} MAE {m['mae_eur_m2']:>7,.0f} €/m²   "
             f"MAPE prix total {m['mape_prix_total']:.1%}"
         )
-    print(
-        f"Écrit : {Path('models') / 'model.joblib'}, {Path('models') / 'metrics.json'}"
-    )
+    print("Écrit dans models/ : model.joblib, metrics.json, reference_stats.json")
 
 
 if __name__ == "__main__":

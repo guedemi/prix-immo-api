@@ -26,3 +26,14 @@ def table_synthetique(n=300, seed=0):
             CIBLE: base.to_numpy() + rng.normal(0, 500, size=n),
         }
     )
+
+
+# Appel /predict valide, partagé par les tests de l'API.
+APPARTEMENT = {
+    "surface_reelle_bati": 45,
+    "nombre_pieces_principales": 2,
+    "code_postal": "75011",
+    "latitude": 48.859,
+    "longitude": 2.38,
+    "a_dependance": True,
+}

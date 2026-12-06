@@ -56,4 +56,5 @@ ARG GIT_SHA=inconnu
 ENV GIT_SHA=$GIT_SHA
 
 # Forme shell pour substituer ${PORT} ; exec garde uvicorn en PID 1 (signaux).
-CMD ["sh", "-c", "exec uvicorn prix_immo_api.api:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# --no-access-log : l'API écrit déjà une ligne JSON par requête.
+CMD ["sh", "-c", "exec uvicorn prix_immo_api.api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]

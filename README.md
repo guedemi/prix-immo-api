@@ -49,7 +49,8 @@ Les dépendances sont réparties en trois ensembles :
 # nettoie et écrit data/processed/appartements_75.parquet
 uv run python -m prix_immo_api.data
 
-# Entraîne le modèle et l'évalue : écrit models/model.joblib et models/metrics.json
+# Entraîne le modèle et l'évalue : écrit model.joblib, metrics.json et
+# reference_stats.json (référence pour la dérive) dans models/
 uv run python -m prix_immo_api.train
 
 # Tests (sans internet ni données)
@@ -62,7 +63,7 @@ uv run ruff format .
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health` et `/predict` dans le conteneur. Sur un push vers `main`, elle publie l'image sur ghcr.io, puis la déploie sur Render. Elle attend alors (10 minutes au plus) que `/health` en production renvoie le nouveau commit, et termine par un appel à `/predict`.
 
-Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko) et ses métriques (`metrics.json`) le sont, pour que l'image Docker se construise sans réentraîner.
+Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko), ses métriques (`metrics.json`) et ses statistiques de référence (`reference_stats.json`) le sont. L'image Docker se construit ainsi sans réentraîner, et l'analyse de dérive compare toujours au modèle en service.
 
 ## API
 
@@ -91,6 +92,7 @@ curl -X POST http://127.0.0.1:8000/predict \
 |---|---|
 | `POST /predict` | Prix au m², prix total et version du modèle. Réponse 422 si une valeur sort des bornes (surface 9–300 m², 1–20 pièces, code postal parisien, coordonnées dans Paris) ; 503 si le modèle n'est pas chargé. |
 | `GET /health` | Statut de l'API, chargement du modèle, version du modèle et commit de l'image. |
+| `GET /metrics` | Métriques Prometheus (voir [Monitoring](#monitoring)). |
 
 L'API écoute sur le port donné par la variable d'environnement `PORT` (fournie par Render), ou sur 8000 par défaut.
 
@@ -140,6 +142,50 @@ Pour savoir de quel commit vient une image `latest` :
 docker image inspect ghcr.io/guedemi/prix-immo-api:latest \
   --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 ```
+
+## Monitoring
+
+### Logs
+
+Chaque requête écrit une ligne JSON sur la sortie standard. Les champs sont : `timestamp`, `level`, `request_id`, `methode`, `route`, `statut` et `latence_ms`. Pour `/predict`, la ligne contient aussi `entrees`, `prix_m2`, `commit` et `version_modele`. Le `request_id` est renvoyé dans l'en-tête `X-Request-ID` ; si le client envoie cet en-tête, l'API reprend sa valeur.
+
+```json
+{"timestamp": "2026-12-06T01:56:49.545+00:00", "level": "INFO", "message": "requete", "request_id": "b6af2d06944a46c7bdd0ddb4b55b5f54", "methode": "POST", "route": "/predict", "statut": 200, "latence_ms": 148.4, "entrees": {"surface_reelle_bati": 45.0, "nombre_pieces_principales": 2, "code_postal": "75011", "latitude": 48.859, "longitude": 2.38, "a_dependance": true}, "prix_m2": 10158, "commit": "test456", "version_modele": "20261206-015510"}
+```
+
+**Sur Render :** onglet **Logs** du service, avec une recherche par texte (par exemple `"route": "/predict"` ou `"statut": 422`). Les logs sont conservés 7 jours sur un espace de travail Hobby. Pour les garder plus longtemps, Render propose de les transférer vers un service externe (« log streams »). Pour une analyse ponctuelle, le raccourci Ctrl+Maj+C copie les logs affichés, qu'on colle dans un fichier `.jsonl`.
+
+En local : `docker logs <conteneur>`, ou la sortie du terminal d'`uvicorn`.
+
+### Métriques
+
+`GET /metrics` expose les métriques au format Prometheus, à collecter par un serveur Prometheus ou un service compatible :
+
+| Métrique | Type | Contenu |
+|---|---|---|
+| `http_requests_total{methode, route, statut}` | compteur | requêtes par route et code de réponse |
+| `http_request_duration_seconds{methode, route}` | histogramme | latence par route |
+| `prix_m2_predit` | histogramme | distribution des prix au m² prédits |
+| `erreurs_validation_total{route}` | compteur | requêtes rejetées en 422 |
+
+Les chemins qui ne correspondent à aucune route sont regroupés sous `route="inconnue"`.
+
+### Dérive des données
+
+À l'entraînement, `train.py` enregistre `models/reference_stats.json` : les déciles des variables numériques et la fréquence de chaque code postal. Ce fichier sert de référence pour mesurer la dérive. `drift.py` lit un fichier de logs, calcule le PSI (*Population Stability Index*) de chaque variable d'entrée par rapport à cette référence, et signale celles qui dépassent 0,2.
+
+```bash
+# Analyse d'un fichier de logs (sortie 1 si une variable dérive)
+uv run python -m prix_immo_api.drift chemin/vers/logs.jsonl
+
+# Simulation en local : lance l'API, lui envoie 1 000 ventes de 2025,
+# écrit data/logs/simulation.jsonl puis l'analyse
+uv run python scripts/simuler_trafic.py --n 1000
+```
+
+Lecture du PSI : en dessous de 0,1, stable ; entre 0,1 et 0,2, dérive modérée ; au-dessus de 0,2, dérive significative. En dessous de 100 prédictions, le résultat est peu fiable.
+
+Sur les ventes de 2025, tous les PSI restent sous 0,03 : les appartements vendus ressemblent à ceux de 2023-2024. Le PSI ne surveille que les **entrées**. Il ne détecte pas une baisse des prix à caractéristiques égales : pour cela, il faut comparer les prédictions aux prix réels publiés par DVF.
 
 ## Modèle
 
