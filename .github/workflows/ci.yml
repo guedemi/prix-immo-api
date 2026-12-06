@@ -75,3 +75,45 @@ jobs:
       - name: Arrêter le conteneur
         if: always()
         run: docker stop api || true
+
+  publish:
+    needs: docker
+    # Uniquement après un push sur main, jamais sur une pull request.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # Constructeur Buildx : nécessaire pour le cache type=gha.
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Connexion à ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags et labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/guedemi/prix-immo-api
+          # sha-<commit court> : identifie l'image de façon immuable.
+          # latest : dernière version publiée depuis main.
+          tags: |
+            type=sha
+            type=raw,value=latest
+
+      - name: Build et push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
