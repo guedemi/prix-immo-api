@@ -189,6 +189,7 @@ def explain(appartement: Appartement, request: Request) -> EstimationExpliquee:
         request.app.state.client_llm,
         appartement.model_dump(),
         estimation.prix_m2,
+        estimation.prix_total,
         mediane,
     )
 

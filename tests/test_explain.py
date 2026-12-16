@@ -117,7 +117,10 @@ def test_succes(client, avec_client, capsys):
         assert mot in appel["system"]
     contenu = appel["messages"][0]["content"]
     assert "Paris 11e" in contenu and str(MEDIANE_75011) in contenu
-    assert str(round(corps["prix_m2"])) in contenu
+    # Mêmes chiffres que la réponse JSON (le total n'est pas recalculé à partir
+    # du prix au m² arrondi).
+    assert f"Prix au m² estimé : {round(corps['prix_m2'])} €" in contenu
+    assert f"Prix total estimé : {corps['prix_total']} €" in contenu
 
     # Log JSON et métriques
     (log,) = [json.loads(ligne) for ligne in capsys.readouterr().out.splitlines()]
@@ -161,8 +164,7 @@ def test_cle_absente(client):
 
 
 def test_creer_client(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    # Sans identifiant (fixture sans_identifiants_anthropic), pas de client.
     assert explication.creer_client() is None
     monkeypatch.setenv("ANTHROPIC_API_KEY", "cle-de-test")  # aucun appel n'est fait
     client = explication.creer_client()
@@ -245,3 +247,10 @@ def test_explain_75116_utilise_mediane_75016(client, avec_client):
     reponse = client.post("/explain", json=APPARTEMENT | {"code_postal": "75116"})
     assert reponse.json()["prix_m2_median_code_postal"] == 11_111
     assert "Paris 16e" in simule.appels[0]["messages"][0]["content"]
+
+
+def test_creer_client_configuration_invalide(monkeypatch, tmp_path):
+    # Dossier de configuration imposé mais inexistant : le SDK échoue à la
+    # création ; l'API doit démarrer quand même, sans client.
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "absent"))
+    assert explication.creer_client() is None

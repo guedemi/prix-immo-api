@@ -69,6 +69,17 @@ jobs:
                  "latitude": 48.859, "longitude": 2.38, "a_dependance": true}' \
             | tee /dev/stderr | jq -e '.prix_m2 > 0 and .prix_total > 0'
 
+      # Aucune clé Anthropic dans ce job : /explain doit quand même répondre 200
+      # avec la prédiction, sans appeler l'API Claude.
+      - name: Appeler /explain sans clé
+        run: |
+          curl -sf -X POST http://127.0.0.1:8000/explain \
+            -H "Content-Type: application/json" \
+            -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+                 "latitude": 48.859, "longitude": 2.38, "a_dependance": true}' \
+            | tee /dev/stderr \
+            | jq -e '.prix_m2 > 0 and .explication == null and .raison == "cle_absente"'
+
       - name: Logs du conteneur
         if: failure()
         run: docker logs api
@@ -171,3 +182,24 @@ jobs:
             -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
                  "latitude": 48.859, "longitude": 2.38, "a_dependance": true}' \
             | tee /dev/stderr | jq -e '.prix_m2 > 0 and .prix_total > 0'
+
+      # Un vrai appel à l'API Claude (~0,01 $, 1 des 200 appels du jour) : vérifie
+      # que ANTHROPIC_API_KEY est bien configurée sur Render. Seules les erreurs
+      # de configuration font échouer le job ; une panne passagère de l'API
+      # Claude (délai, limite de débit…) donne un simple avertissement.
+      - name: Appeler /explain en production
+        run: |
+          reponse=$(curl -sS --fail-with-body --max-time 60 -X POST "$RENDER_URL/explain" \
+            -H "Content-Type: application/json" \
+            -d '{"surface_reelle_bati": 45, "nombre_pieces_principales": 2, "code_postal": "75011",
+                 "latitude": 48.859, "longitude": 2.38, "a_dependance": true}')
+          echo "$reponse"
+          echo "$reponse" | jq -e '.prix_m2 > 0' > /dev/null
+          raison=$(echo "$reponse" | jq -r '.raison // "aucune"')
+          case "$raison" in
+            aucune) echo "Explication produite." ;;
+            cle_absente|erreur_authentification)
+              echo "::error::/explain : $raison (vérifier ANTHROPIC_API_KEY dans Render)"
+              exit 1 ;;
+            *) echo "::warning::/explain sans explication : $raison" ;;
+          esac

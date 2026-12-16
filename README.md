@@ -61,7 +61,7 @@ uv run ruff check .
 uv run ruff format .
 ```
 
-La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health` et `/predict` dans le conteneur. Sur un push vers `main`, elle publie l'image sur ghcr.io, puis la déploie sur Render. Elle attend alors (10 minutes au plus) que `/health` en production renvoie le nouveau commit, et termine par un appel à `/predict`.
+La CI GitHub Actions (`.github/workflows/ci.yml`) lance le lint, le formatage et les tests à chaque push et à chaque pull request sur `main`. Elle construit ensuite l'image Docker et vérifie `/health`, `/predict` et `/explain` dans le conteneur (sans clé Anthropic : `/explain` doit renvoyer la prédiction avec `raison: "cle_absente"`). Sur un push vers `main`, elle publie l'image sur ghcr.io, puis la déploie sur Render. Elle attend alors (10 minutes au plus) que `/health` en production renvoie le nouveau commit, puis appelle `/predict` et `/explain`. Ce dernier appel interroge réellement Claude (~0,01 $ par déploiement) : le job échoue si la clé est absente ou refusée (`cle_absente`, `erreur_authentification`) ; une panne passagère de l'API Claude ne produit qu'un avertissement.
 
 Le dossier `data/` n'est pas versionné. Dans `models/`, seuls le modèle servi (`model.joblib`, moins de 400 Ko), ses métriques (`metrics.json`) et ses statistiques de référence (`reference_stats.json`) le sont. L'image Docker se construit ainsi sans réentraîner, et l'analyse de dérive compare toujours au modèle en service.
 
@@ -111,19 +111,19 @@ L'API écoute sur le port donné par la variable d'environnement `PORT` (fournie
 
 | `raison` | Cause |
 |---|---|
-| `cle_absente` | ni `ANTHROPIC_API_KEY` ni `ANTHROPIC_AUTH_TOKEN` n'est définie (aucun appel n'est fait) |
+| `cle_absente` | aucun identifiant trouvé : ni `ANTHROPIC_API_KEY`, ni `ANTHROPIC_AUTH_TOKEN`, ni profil `ant auth login` (aucun appel n'est fait) |
 | `delai_depasse` | pas de réponse en 15 s, après une nouvelle tentative |
 | `refus` | Claude a refusé, y compris après le repli automatique sur un autre modèle |
 | `tronquee` | réponse coupée par la limite de longueur |
 | `erreur_authentification`, `erreur_limite_debit`, `erreur_api`, `erreur_connexion` | erreur renvoyée par l'API Claude ou réseau |
 
-**Configuration :** définir la variable d'environnement `ANTHROPIC_API_KEY` sur le serveur (sur Render : **Environment** du service). Sans elle, `/explain` fonctionne mais renvoie toujours `raison: "cle_absente"`.
+**Configuration :** sur le serveur, définir la variable d'environnement `ANTHROPIC_API_KEY` (sur Render : **Environment** du service ; c'est fait pour https://prix-immo-api.onrender.com). Le client est créé au démarrage : après avoir ajouté ou changé la clé, redémarrer le service. En local, la connexion `ant auth login` suffit : le SDK lit le profil qu'elle enregistre. Sans identifiant, `/explain` fonctionne mais renvoie toujours `raison: "cle_absente"`.
 
 **Repli en cas de refus :** l'appel active le repli côté serveur (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). Si Claude Opus 5.5 refuse la demande, l'API Claude la relance automatiquement sur le modèle recommandé pour ce type de refus. Le log indique alors `llm_repli: true` et le modèle qui a répondu.
 
 #### Coût et garde-fous
 
-Claude Opus 5.5 coûte 4 $ par million de tokens en entrée et 20 $ en sortie. Une explication consomme quelques centaines de tokens d'entrée et quelques centaines de tokens de sortie (le texte, plus la réflexion du modèle, toujours active). Cela fait **de l'ordre de 0,01 $ par appel** : c'est une estimation, à vérifier avec les métriques `llm_tokens_total` une fois en production.
+Claude Opus 5.5 coûte 4 $ par million de tokens en entrée et 20 $ en sortie. Une explication consomme quelques centaines de tokens d'entrée et quelques centaines de tokens de sortie (le texte, plus la réflexion du modèle, toujours active). Cela fait **de l'ordre de 0,01 $ par appel**. Mesure en production (décembre 2026, appartement de l'exemple) : 393 tokens d'entrée, 288 de sortie, soit environ 0,007 $, en 5 s. Suivre la dépense réelle avec la métrique `llm_tokens_total`.
 
 | Garde-fou | Valeur |
 |---|---|

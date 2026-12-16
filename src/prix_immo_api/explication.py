@@ -6,13 +6,15 @@ puis passé à ``expliquer`` : les tests y substituent un client simulé.
 None et le statut dit pourquoi, pour que /explain renvoie toujours la prédiction.
 """
 
-import os
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import anthropic
+
+logger = logging.getLogger(__name__)
 
 MODELE = "claude-opus-5-5"
 DELAI_S = 15.0  # par tentative ; un délai dépassé est retenté → ~30 s au pire
@@ -37,14 +39,22 @@ DPE, qui peuvent faire varier sensiblement le prix réel.
 
 
 def creer_client() -> anthropic.Anthropic | None:
-    """Client configuré pour /explain, ou None si aucun identifiant n'est défini.
+    """Client configuré pour /explain, ou None si aucun identifiant n'est trouvé.
 
-    Sur le serveur, la clé est lue dans ANTHROPIC_API_KEY.
+    Le SDK cherche lui-même : ANTHROPIC_API_KEY (serveur), ANTHROPIC_AUTH_TOKEN
+    ou le profil d'``ant auth login`` (poste de développement). Sans aucun
+    identifiant, il crée quand même le client et n'échoue qu'à la requête (avec
+    une TypeError) : on le détecte ici pour répondre « cle_absente » sans appel.
     """
-    identifiants = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-    if not any(os.environ.get(nom) for nom in identifiants):
+    try:
+        client = anthropic.Anthropic(timeout=DELAI_S, max_retries=NOUVELLES_TENTATIVES)
+    except Exception:
+        # Configuration d'identifiants invalide (profil illisible…) : l'API doit
+        # démarrer quand même, /explain répondra « cle_absente ».
+        logger.exception("Client Anthropic non créé")
         return None
-    return anthropic.Anthropic(timeout=DELAI_S, max_retries=NOUVELLES_TENTATIVES)
+    sources = (client.api_key, client.auth_token, client.credentials)
+    return None if all(s is None for s in sources) else client
 
 
 def arrondissement(code_postal: str) -> str:
@@ -53,8 +63,14 @@ def arrondissement(code_postal: str) -> str:
 
 
 def message_utilisateur(
-    appartement: dict, prix_m2: float, mediane: float | None
+    appartement: dict, prix_m2: float, prix_total: int, mediane: float | None
 ) -> str:
+    """Données de l'estimation, telles que /explain les renvoie.
+
+    ``prix_m2`` et ``prix_total`` sont les valeurs déjà arrondies de la réponse :
+    recalculer le total à partir du prix au m² arrondi donnerait un autre
+    chiffre que le JSON (ex. 457 110 au lieu de 457 100).
+    """
     surface = appartement["surface_reelle_bati"]
     lignes = [
         f"Arrondissement : Paris {arrondissement(appartement['code_postal'])} "
@@ -64,7 +80,7 @@ def message_utilisateur(
         "Vendu avec cave ou parking : "
         + ("oui" if appartement.get("a_dependance") else "non"),
         f"Prix au m² estimé : {round(prix_m2)} €",
-        f"Prix total estimé : {round(prix_m2 * surface)} €",
+        f"Prix total estimé : {prix_total} €",
         f"Prix au m² médian de l'arrondissement (ventes 2023-2024) : {round(mediane)} €"
         if mediane is not None
         else "Prix au m² médian de l'arrondissement : non disponible",
@@ -101,7 +117,11 @@ def compter_tokens(usage) -> tuple[int, int]:
 
 
 def expliquer(
-    client, appartement: dict, prix_m2: float, mediane: float | None
+    client,
+    appartement: dict,
+    prix_m2: float,
+    prix_total: int,
+    mediane: float | None,
 ) -> Resultat:
     if client is None:
         return Resultat("cle_absente")
@@ -119,7 +139,9 @@ def expliquer(
             messages=[
                 {
                     "role": "user",
-                    "content": message_utilisateur(appartement, prix_m2, mediane),
+                    "content": message_utilisateur(
+                        appartement, prix_m2, prix_total, mediane
+                    ),
                 }
             ],
         )
